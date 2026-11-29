@@ -128,12 +128,26 @@ export const startGame = mutation({
   },
 })
 
+const CARD_POINT_VALUES: Record<string, number> = {
+  A: 1,
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  '10': 10,
+  J: 10,
+  Q: 10,
+  K: 10,
+}
+
 function pointsForHand(hand: any[], wildRank: string) {
   return hand.reduce((total, card) => {
     if (card.rank === 'JOKER' || card.rank === wildRank) return total
-    if (card.rank === 'A') return total + 1
-    if (card.rank === 'J' || card.rank === 'Q' || card.rank === 'K') return total + 10
-    return total + Number(card.rank)
+    return total + (CARD_POINT_VALUES[card.rank] ?? 0)
   }, 0)
 }
 

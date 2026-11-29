@@ -38,11 +38,25 @@ export function createDeck(playerCount: number): Card[] {
   return cards
 }
 
+const CARD_POINT_VALUES: Partial<Record<Rank, number>> = {
+  A: 1,
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  '10': 10,
+  J: 10,
+  Q: 10,
+  K: 10,
+}
+
 export function cardPoints(card: Card, jokerRank: Rank): number {
   if (card.rank === 'JOKER' || card.rank === jokerRank) return 0
-  if (card.rank === 'A') return 1
-  if (card.rank === 'J' || card.rank === 'Q' || card.rank === 'K') return 10
-  return Number(card.rank)
+  return CARD_POINT_VALUES[card.rank] ?? 0
 }
 
 export function handScore(hand: Card[], jokerRank: Rank): number {
