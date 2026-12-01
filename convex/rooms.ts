@@ -1,5 +1,6 @@
 import { mutation, query } from './_generated/server'
 import { v } from 'convex/values'
+import { handScore } from '../lib/least-count'
 
 const playerArgs = {
   playerId: v.string(),
@@ -128,29 +129,6 @@ export const startGame = mutation({
   },
 })
 
-const CARD_POINT_VALUES: Record<string, number> = {
-  A: 1,
-  '2': 2,
-  '3': 3,
-  '4': 4,
-  '5': 5,
-  '6': 6,
-  '7': 7,
-  '8': 8,
-  '9': 9,
-  '10': 10,
-  J: 10,
-  Q: 10,
-  K: 10,
-}
-
-function pointsForHand(hand: any[], wildRank: string) {
-  return hand.reduce((total, card) => {
-    if (card.rank === 'JOKER' || card.rank === wildRank) return total
-    return total + (CARD_POINT_VALUES[card.rank] ?? 0)
-  }, 0)
-}
-
 export const endRound = mutation({
   args: { roomCode: v.string(), playerToken: v.string(), expectedRevision: v.number() },
   returns: v.null(),
@@ -162,10 +140,10 @@ export const endRound = mutation({
     if (room.revision !== args.expectedRevision) throw new Error('The table changed. Your game will sync automatically.')
     if (room.game.roundResult || room.game.awaitingDraw) throw new Error('Least Count cannot be called right now.')
 
-    const declarerScore = pointsForHand(room.game.hands[player.id] ?? [], room.game.jokerRank)
+    const declarerScore = handScore(room.game.hands[player.id] ?? [], room.game.jokerRank)
     if (declarerScore > 5) throw new Error('Your hand must total 5 points or less before calling Least Count.')
     const active = room.game.players.filter((seat: any) => !seat.eliminated)
-    const handScores = active.map((seat: any) => ({ playerId: seat.id, handScore: pointsForHand(room.game.hands[seat.id] ?? [], room.game.jokerRank) }))
+    const handScores = active.map((seat: any) => ({ playerId: seat.id, handScore: handScore(room.game.hands[seat.id] ?? [], room.game.jokerRank) }))
     const lowerThanAll = handScores.every((score: any) => score.playerId === player.id || score.handScore > declarerScore)
     const lowest = Math.min(...handScores.map((score: any) => score.handScore))
     const scores = handScores.map((score: any) => ({

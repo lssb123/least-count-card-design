@@ -23,11 +23,11 @@ type Screen = 'setup' | 'handoff' | 'table' | 'round' | 'winner'
 
 const redSuit = (suit: Card['suit']) => suit === '♥' || suit === '♦'
 
-function PlayingCard({ card, back = false, selected = false, onClick, className = '', index = 0 }: { card?: Card; back?: boolean; selected?: boolean; onClick?: () => void; className?: string; index?: number }) {
+function PlayingCard({ card, back = false, selected = false, onClick, className = '', index = 0, draggable = false, onDragStart, onDragOver, onDrop, onKeyDown }: { card?: Card; back?: boolean; selected?: boolean; onClick?: () => void; className?: string; index?: number; draggable?: boolean; onDragStart?: React.DragEventHandler<HTMLButtonElement>; onDragOver?: React.DragEventHandler<HTMLButtonElement>; onDrop?: React.DragEventHandler<HTMLButtonElement>; onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement> }) {
   if (back) return <button type="button" aria-label="Hidden card" className={`playing-card card-back ${className}`} onClick={onClick}><span className="back-pattern" /></button>
   if (!card) return null
   const content = <><span className="corner corner-top">{card.rank === 'JOKER' ? '★' : card.rank}<small>{card.suit}</small></span><span className="card-center">{card.suit}</span><span className="corner corner-bottom">{card.rank === 'JOKER' ? '★' : card.rank}<small>{card.suit}</small></span></>
-  return onClick ? <button type="button" aria-label={`${card.rank} of ${card.suit}`} aria-pressed={selected} className={`playing-card face-card ${redSuit(card.suit) ? 'red' : 'black'} ${selected ? 'selected' : ''} ${className}`} style={{ '--card-index': index } as React.CSSProperties} onClick={onClick}>{content}</button> : <div className={`playing-card ${redSuit(card.suit) ? 'red' : 'black'} ${className}`}>{content}</div>
+  return onClick ? <button type="button" draggable={draggable} aria-label={`${card.rank} of ${card.suit}${draggable ? ', draggable; use left and right arrow keys to arrange' : ''}`} aria-pressed={selected} className={`playing-card face-card ${redSuit(card.suit) ? 'red' : 'black'} ${selected ? 'selected' : ''} ${className}`} style={{ '--card-index': index } as React.CSSProperties} onClick={onClick} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onKeyDown={onKeyDown}>{content}</button> : <div className={`playing-card ${redSuit(card.suit) ? 'red' : 'black'} ${className}`}>{content}</div>
 }
 
 function PlayerSetup({ onStart, onMultiplayer }: { onStart: (names: string[]) => void; onMultiplayer?: () => void }) {
@@ -70,8 +70,10 @@ function RoundSummary({ game, onNext, onExit, exitLabel = 'EXIT TO LOBBY' }: { g
   return <main className="summary-screen"><div className={`summary-card ${finished || game.roundResult?.successful ? 'summary-success' : 'summary-penalty'}`}><span className="eyebrow">{finished ? 'GAME OVER' : `ROUND ${game.round} COMPLETE`}</span><h1>{finished ? `${winner?.name ?? 'No one'} wins.` : 'Cards on the table.'}</h1><p className="summary-subtitle">{finished ? 'The last player standing takes the table.' : `${game.players.find((player) => player.id === game.roundResult?.declarer)?.name} called Least Count ${game.roundResult?.successful ? 'and got it right.' : 'but missed.'}`}</p><div className="result-table"><div className="result-head"><span>PLAYER</span><span>REVEALED CARDS</span><span>HAND PTS</span><span>ROUND PTS</span><span>TOTAL PTS</span></div>{game.players.map((player) => { const score = game.roundResult?.scores.find((item) => item.playerId === player.id); const revealedHand = game.hands[player.id] ?? []; const roundWinner = game.roundResult?.successful && game.roundResult.declarer === player.id; const finalWinner = finished && winner?.id === player.id; const penalized = Boolean(score && game.roundResult?.declarer === player.id && !game.roundResult.successful && score.roundPoints > 0); return <div className={`result-row ${player.eliminated ? 'eliminated-row' : ''} ${penalized ? 'round-penalty' : ''} ${roundWinner ? 'round-winner' : ''} ${finalWinner ? 'game-winner' : ''}`} key={player.id}><span data-label="PLAYER">{player.name}{player.left ? <small> LEFT</small> : player.eliminated && <small> ELIMINATED</small>}</span><span className="revealed-cards" data-label="CARDS">{revealedHand.map((card) => `${card.rank === 'JOKER' ? 'Joker' : card.rank}${card.suit}`).join(' · ') || 'Empty hand'}</span><span data-label="HAND PTS">{score?.handScore ?? '—'}</span><span data-label="ROUND PTS">{score?.roundPoints ?? '—'}</span><b data-label="TOTAL PTS">{player.total}</b>{(penalized || roundWinner) && <small className="round-result-badge">{finalWinner ? 'GAME WINNER' : roundWinner ? 'ROUND WINNER' : `PENALTY +${score?.roundPoints}`}</small>}</div> })}</div><p className="score-key" role="note"><span>J · Q · K <strong>10 each</strong></span><span>ACE <strong>1</strong></span><span>WILD / JOKER <strong>0</strong></span></p><p className="score-table-note">Hand points · this round&apos;s points · running total</p><div className="summary-actions"><button className="secondary-action" type="button" onClick={onExit}><ArrowLeft size={15} /> {exitLabel}</button><button className="start-game-button" type="button" onClick={onNext} disabled={finished}>NEXT ROUND <ArrowRight size={16} /></button></div></div></main>
 }
 
-function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode, error, viewerId, isHost }: { game: Game; onGameChange: (game: Game, handoff: boolean) => void; onEndRound: (game: Game) => void; onEndGame?: () => void; onExit: () => void; roomCode?: string; error?: string; viewerId?: string | null; isHost?: boolean }) {
+function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode, error, viewerId, isHost, cardOrder = [], onCardOrderChange }: { game: Game; onGameChange: (game: Game, handoff: boolean) => void; onEndRound: (game: Game) => void; onEndGame?: () => void; onExit: () => void; roomCode?: string; error?: string; viewerId?: string | null; isHost?: boolean; cardOrder?: string[]; onCardOrderChange?: (order: string[]) => void }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [arrangingHand, setArrangingHand] = useState(false)
+  const [draggedCardId, setDraggedCardId] = useState<string | null>(null)
   const [notice, setNotice] = useState('Choose one card, or several cards of the same rank.')
   const [showConfirm, setShowConfirm] = useState(false)
   const [showEndConfirm, setShowEndConfirm] = useState(false)
@@ -80,6 +82,16 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
   const player = game.players.find((item) => item.id === (viewerId ?? game.currentPlayerId)) ?? turnPlayer
   const isYourTurn = player.id === game.currentPlayerId
   const hand = game.hands[player.id] ?? []
+  const handIds = hand.map((card) => card.id)
+  const orderedHand = useMemo(() => {
+    const cardsById = new Map(hand.map((card) => [card.id, card]))
+    const ordered = cardOrder.flatMap((id) => {
+      const card = cardsById.get(id)
+      return card ? [card] : []
+    })
+    const orderedIds = new Set(ordered.map((card) => card.id))
+    return [...ordered, ...hand.filter((card) => !orderedIds.has(card.id))]
+  }, [hand, cardOrder])
   const selected = hand.filter((card) => selectedIds.includes(card.id))
   const score = handScore(hand, game.jokerRank)
   const openCard = game.discardPile.at(-1)
@@ -107,8 +119,18 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
     return map
   }, [hand])
 
+  function moveCard(cardId: string, targetId: string) {
+    const order = cardOrder.length ? [...cardOrder] : [...handIds]
+    const from = order.indexOf(cardId)
+    const to = order.indexOf(targetId)
+    if (from < 0 || to < 0 || from === to) return
+    order.splice(from, 1)
+    order.splice(to, 0, cardId)
+    onCardOrderChange?.(order)
+  }
+
   function toggleCard(card: Card) {
-    if (!isYourTurn || game.awaitingDraw) return
+    if (arrangingHand || !isYourTurn || game.awaitingDraw) return
     if (selectedIds.includes(card.id)) {
       setSelectedIds((current) => current.filter((id) => id !== card.id))
       setNotice(`${card.rank} deselected.`)
@@ -158,7 +180,7 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
           <button type="button" className={`deck-stack pile-button ${selected.length ? 'pile-ready' : ''}`} aria-label={`Closed deck, ${game.drawPile.length} cards`} onClick={() => choosePile('closed')}><span className="deck-card deck-under" /><span className="deck-card deck-middle" /><span className="playing-card card-back deck-top"><span className="back-pattern" /></span><span className="pile-label">CLOSED DECK <b>{game.drawPile.length}</b></span></button>
           <button type="button" className={`discard-slot pile-button ${selected.length ? 'pile-ready' : ''}`} aria-label={`Open discard pile, ${game.discardPile.length} cards`} onClick={() => choosePile('open')}><PlayingCard card={openCard} className="discard-card" /><span className="pile-label">OPEN PILE <b>{game.discardPile.length}</b></span></button>
         </div><div className="joker-indicator"><span className="joker-label">WILD RANK</span><span className="joker-card">{game.jokerRank === 'JOKER' ? '★' : game.jokerRank}<span>♦</span></span><span className="joker-copy">All {game.jokerRank === 'JOKER' ? 'printed jokers' : `${game.jokerRank}s`} are <b>zero</b></span></div></div>
-        <div className={`current-seat ${isYourTurn ? 'is-your-turn' : ''}`}><div className="your-tag"><span className="your-live" /> {player.name.toUpperCase()} · {score} POINTS</div><div className="player-heading"><span className="avatar tone-0">{player.name.charAt(0).toUpperCase()}</span><span className="player-name">{player.name} <small>PLAYING</small></span><span className="score-badge">{player.total} total</span></div><div className="hand-fan" aria-label={`${player.name}'s hand, ${hand.length} cards`}>{hand.map((card, index) => <PlayingCard key={card.id} card={card} index={index - (hand.length - 1) / 2 + 3} selected={selectedIds.includes(card.id)} onClick={() => toggleCard(card)} />)}</div></div>
+        <div className={`current-seat ${isYourTurn ? 'is-your-turn' : ''}`}><div className="your-tag"><span className="your-live" /> {player.name.toUpperCase()} · {score} POINTS</div><div className="player-heading"><span className="avatar tone-0">{player.name.charAt(0).toUpperCase()}</span><span className="player-name">{player.name} <small>PLAYING</small></span><span className="score-badge">{player.total} total</span></div><div className="hand-tools"><button type="button" className={`hand-arrange-toggle ${arrangingHand ? 'is-active' : ''}`} aria-pressed={arrangingHand} onClick={() => { setArrangingHand((current) => !current); setSelectedIds([]) }}>{arrangingHand ? 'DONE ARRANGING' : 'ARRANGE HAND'}</button>{arrangingHand && <span>Drag cards or focus one and use ← / →</span>}</div><div className={`hand-fan ${arrangingHand ? 'is-arranging' : ''}`} aria-label={`${player.name}'s hand, ${hand.length} cards`} aria-roledescription="card hand">{orderedHand.map((card, index) => <PlayingCard key={card.id} card={card} index={index - (orderedHand.length - 1) / 2 + 3} selected={selectedIds.includes(card.id)} draggable={arrangingHand} onClick={() => toggleCard(card)} onDragStart={(event) => { setDraggedCardId(card.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', card.id) }} onDragOver={(event) => { if (arrangingHand) event.preventDefault() }} onDrop={(event) => { event.preventDefault(); const sourceId = draggedCardId ?? event.dataTransfer.getData('text/plain'); if (sourceId) moveCard(sourceId, card.id); setDraggedCardId(null) }} onKeyDown={(event) => { if (!arrangingHand || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return; event.preventDefault(); const currentIndex = orderedHand.findIndex((item) => item.id === card.id); const target = orderedHand[currentIndex + (event.key === 'ArrowLeft' ? -1 : 1)]; if (target) moveCard(card.id, target.id) }} />)}</div></div>
       </div>
       <div className="action-row"><div className="turn-timer"><span className="timer-icon">◷</span><span>YOUR HAND <b>{score} PTS</b>{selected.length > 0 && <em> · {selected.length} SELECTED{selectedRank ? ` · ${selectedRank}` : ''}</em>}</span></div><div className="action-buttons"><button className="least-button" type="button" onClick={() => setShowConfirm(true)} disabled={!isYourTurn || score > 5 || game.awaitingDraw}><Crown size={16} /> LEAST COUNT <span className="score-chip">≤ 5</span></button></div></div>
     </section><aside className="score-panel"><div className="panel-heading"><div><span className="eyebrow">LIVE TABLE</span><h1>Scoreboard</h1></div><span className="players-total">{visibleOpponents.length + 1} SEATS</span></div><div className="players-head"><span>PLAYER</span><span>CARDS</span><span>TOTAL</span></div><div className="score-list">{game.players.map((item) => <div className={`score-row ${item.id === player.id ? 'is-you' : ''} ${item.eliminated ? 'eliminated-row' : ''} ${item.left ? 'left-score-row' : ''}`} key={item.id}><span className={`avatar tone-${Number(item.id.split('-')[1] ?? 0) % 4}`}>{item.name.charAt(0).toUpperCase()}</span><span className="score-name">{item.name}{item.left ? <small className="left-badge">LEFT</small> : item.id === game.currentPlayerId && <small>UP NOW</small>}</span><span className="round-score">{item.left ? 'LEFT' : game.hands[item.id]?.length ?? 'OUT'}</span><strong>{item.total}</strong></div>)}</div><div className="activity"><div className="activity-title">TURN ORDER <span>ROUND {game.round}</span></div>{game.players.filter((item) => !item.eliminated || item.left).map((item, index) => <p key={item.id}><i className={`activity-dot ${item.id === game.currentPlayerId ? 'green' : index === 0 && !item.left ? 'gold' : 'gray'}`} /> <b>{item.name}</b>{item.left ? <span className="left-turn-label">LEFT</span> : item.id === player.id ? ' is playing now' : ` · ${game.hands[item.id]?.length ?? 0} cards`}</p>)}</div><div className="table-footer"><span>{game.drawPile.length} CARDS LEFT IN DECK</span><span>·</span><button type="button" onClick={roomCode && isHost && onEndGame ? () => setShowEndConfirm(true) : onExit}>{roomCode && !isHost ? 'LEAVE GAME' : 'END GAME'} <span>↗</span></button></div></aside></div>
@@ -170,6 +192,7 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
 function LocalLeastCountGame({ onMultiplayer }: { onMultiplayer?: () => void }) {
   const [screen, setScreen] = useState<Screen>('setup')
   const [game, setGame] = useState<Game | null>(null)
+  const [handOrders, setHandOrders] = useState<Record<string, string[]>>({})
   const [firstHandoff, setFirstHandoff] = useState(true)
   const activePlayer = game?.players.find((player) => player.id === game.currentPlayerId)
 
@@ -198,7 +221,7 @@ function LocalLeastCountGame({ onMultiplayer }: { onMultiplayer?: () => void }) 
   if ((screen === 'handoff' || screen === 'winner') && activePlayer && !game.roundResult) return <TurnHandoff player={activePlayer} first={firstHandoff} onReady={() => { setFirstHandoff(false); setScreen('table') }} />
   if (screen === 'round' || screen === 'winner' || game.roundResult) return <RoundSummary game={game} onNext={beginNextRound} onExit={returnToSetup} />
   if (screen === 'handoff' && activePlayer) return <TurnHandoff player={activePlayer} first={firstHandoff} onReady={() => { setFirstHandoff(false); setScreen('table') }} />
-  return <GameTable game={game} onGameChange={updateGame} onEndRound={closeRound} onExit={returnToSetup} />
+  return <GameTable game={game} cardOrder={handOrders[game.currentPlayerId] ?? []} onCardOrderChange={(order) => setHandOrders((current) => ({ ...current, [game.currentPlayerId]: order }))} onGameChange={updateGame} onEndRound={closeRound} onExit={returnToSetup} />
 }
 
 type RoomPlayer = { id: string; name: string; isHost: boolean }
@@ -305,6 +328,7 @@ function MultiplayerGame({ initialRoomCode, onPlayLocal }: { initialRoomCode: st
   const [copied, setCopied] = useState(false)
   const [origin, setOrigin] = useState('')
   const [playerName, setPlayerName] = useState('')
+  const [handOrders, setHandOrders] = useState<Record<string, string[]>>({})
   const room = useQuery(api.rooms.getRoom, roomCode ? { roomCode, playerToken: playerToken ?? undefined } : 'skip') as OnlineRoom | null | undefined
   const createRoom = useMutation(api.rooms.createRoom)
   const joinRoom = useMutation(api.rooms.joinRoom)
@@ -408,7 +432,7 @@ function MultiplayerGame({ initialRoomCode, onPlayLocal }: { initialRoomCode: st
     const next = nextRound(game)
     if (next) void commitGame(next)
   }} onExit={() => { if (room.isHost) void handleEndGame(); else void handlePlayerLeave() }} exitLabel={room.isHost ? 'END GAME FOR EVERYONE' : 'LEAVE GAME'} />
-  return <GameTable game={game} viewerId={room.viewerId} roomCode={room.roomCode} isHost={room.isHost} onGameChange={(next) => void commitGame(next)} onEndRound={() => { void endRound({ roomCode: room.roomCode, playerToken: playerToken!, expectedRevision: room.revision }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Could not score the round.')) }} onEndGame={() => void handleEndGame()} onExit={handlePlayerLeave} error={error} />
+  return <GameTable game={game} viewerId={room.viewerId} roomCode={room.roomCode} isHost={room.isHost} cardOrder={handOrders[room.viewerId] ?? []} onCardOrderChange={(order) => setHandOrders((current) => ({ ...current, [room.viewerId!]: order }))} onGameChange={(next) => void commitGame(next)} onEndRound={() => { void endRound({ roomCode: room.roomCode, playerToken: playerToken!, expectedRevision: room.revision }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Could not score the round.')) }} onEndGame={() => void handleEndGame()} onExit={handlePlayerLeave} error={error} />
 }
 
 export function LeastCountGame({ initialRoomCode = '' }: { initialRoomCode?: string }) {
