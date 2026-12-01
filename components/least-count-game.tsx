@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 import { ArrowLeft, ArrowRight, BellRing, Check, CircleHelp, Clipboard, Crown, Plus, Shield, Users, X } from 'lucide-react'
 import { api } from '@/convex/_generated/api'
@@ -23,11 +23,11 @@ type Screen = 'setup' | 'handoff' | 'table' | 'round' | 'winner'
 
 const redSuit = (suit: Card['suit']) => suit === '♥' || suit === '♦'
 
-function PlayingCard({ card, back = false, selected = false, onClick, className = '', index = 0, draggable = false, onDragStart, onDragOver, onDrop, onKeyDown }: { card?: Card; back?: boolean; selected?: boolean; onClick?: () => void; className?: string; index?: number; draggable?: boolean; onDragStart?: React.DragEventHandler<HTMLButtonElement>; onDragOver?: React.DragEventHandler<HTMLButtonElement>; onDrop?: React.DragEventHandler<HTMLButtonElement>; onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement> }) {
+function PlayingCard({ card, back = false, selected = false, onClick, className = '', index = 0, dragOffset = 0, draggable = false, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown }: { card?: Card; back?: boolean; selected?: boolean; onClick?: () => void; className?: string; index?: number; dragOffset?: number; draggable?: boolean; onPointerDown?: React.PointerEventHandler<HTMLButtonElement>; onPointerMove?: React.PointerEventHandler<HTMLButtonElement>; onPointerUp?: React.PointerEventHandler<HTMLButtonElement>; onPointerCancel?: React.PointerEventHandler<HTMLButtonElement>; onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement> }) {
   if (back) return <button type="button" aria-label="Hidden card" className={`playing-card card-back ${className}`} onClick={onClick}><span className="back-pattern" /></button>
   if (!card) return null
   const content = <><span className="corner corner-top">{card.rank === 'JOKER' ? '★' : card.rank}<small>{card.suit}</small></span><span className="card-center">{card.suit}</span><span className="corner corner-bottom">{card.rank === 'JOKER' ? '★' : card.rank}<small>{card.suit}</small></span></>
-  return onClick ? <button type="button" draggable={draggable} aria-label={`${card.rank} of ${card.suit}${draggable ? ', draggable; use left and right arrow keys to arrange' : ''}`} aria-pressed={selected} className={`playing-card face-card ${redSuit(card.suit) ? 'red' : 'black'} ${selected ? 'selected' : ''} ${className}`} style={{ '--card-index': index } as React.CSSProperties} onClick={onClick} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onKeyDown={onKeyDown}>{content}</button> : <div className={`playing-card ${redSuit(card.suit) ? 'red' : 'black'} ${className}`}>{content}</div>
+  return onClick ? <button type="button" data-card-id={card.id} aria-label={`${card.rank} of ${card.suit}${draggable ? ', drag to reorder or use left and right arrow keys' : ''}`} aria-pressed={selected} className={`playing-card face-card ${redSuit(card.suit) ? 'red' : 'black'} ${selected ? 'selected' : ''} ${className}`} style={{ '--card-index': index, '--card-x': `${index * 80}px`, '--drag-offset': `${dragOffset}px` } as React.CSSProperties} onClick={onClick} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown}>{content}</button> : <div className={`playing-card ${redSuit(card.suit) ? 'red' : 'black'} ${className}`}>{content}</div>
 }
 
 function PlayerSetup({ onStart, onMultiplayer }: { onStart: (names: string[]) => void; onMultiplayer?: () => void }) {
@@ -74,6 +74,9 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [arrangingHand, setArrangingHand] = useState(false)
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null)
+  const [dragTargetIndex, setDragTargetIndex] = useState<number | null>(null)
+  const [dragOffset, setDragOffset] = useState(0)
+  const dragStateRef = useRef<{ cardId: string; startIndex: number; startX: number; targetIndex: number; pointerId: number } | null>(null)
   const [notice, setNotice] = useState('Choose one card, or several cards of the same rank.')
   const [showConfirm, setShowConfirm] = useState(false)
   const [showEndConfirm, setShowEndConfirm] = useState(false)
@@ -83,6 +86,8 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
   const isYourTurn = player.id === game.currentPlayerId
   const hand = game.hands[player.id] ?? []
   const handIds = hand.map((card) => card.id)
+  const cardOrderRef = useRef<string[]>([])
+  cardOrderRef.current = [...cardOrder.filter((id) => handIds.includes(id)), ...handIds.filter((id) => !cardOrder.includes(id))]
   const orderedHand = useMemo(() => {
     const cardsById = new Map(hand.map((card) => [card.id, card]))
     const ordered = cardOrder.flatMap((id) => {
@@ -120,13 +125,69 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
   }, [hand])
 
   function moveCard(cardId: string, targetId: string) {
-    const order = cardOrder.length ? [...cardOrder] : [...handIds]
+    const order = [...cardOrderRef.current]
     const from = order.indexOf(cardId)
     const to = order.indexOf(targetId)
     if (from < 0 || to < 0 || from === to) return
     order.splice(from, 1)
     order.splice(to, 0, cardId)
+    cardOrderRef.current = order
     onCardOrderChange?.(order)
+  }
+
+  function startCardDrag(event: React.PointerEvent<HTMLButtonElement>, cardId: string) {
+    if (!arrangingHand || !event.isPrimary || event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const startIndex = cardOrderRef.current.indexOf(cardId)
+    dragStateRef.current = { cardId, startIndex, startX: event.clientX, targetIndex: startIndex, pointerId: event.pointerId }
+    setDraggedCardId(cardId)
+    setDragTargetIndex(startIndex)
+    setDragOffset(0)
+  }
+
+  function dragCard(event: React.PointerEvent<HTMLButtonElement>) {
+    const drag = dragStateRef.current
+    if (!arrangingHand || !drag || drag.pointerId !== event.pointerId || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+    const handElement = event.currentTarget.closest<HTMLElement>('.hand-fan')
+    if (!handElement) return
+    const step = window.matchMedia('(max-width: 390px)').matches ? 61 : window.matchMedia('(max-width: 760px)').matches ? 68 : 80
+    const cardWidth = event.currentTarget.getBoundingClientRect().width
+    const handX = event.clientX - handElement.getBoundingClientRect().left + handElement.scrollLeft
+    const targetIndex = Math.max(0, Math.min(cardOrderRef.current.length - 1, Math.round((handX - cardWidth / 2) / step)))
+    drag.targetIndex = targetIndex
+    setDragTargetIndex(targetIndex)
+    setDragOffset(event.clientX - drag.startX)
+  }
+
+  function finishCardDrag(commit: boolean) {
+    const drag = dragStateRef.current
+    if (!drag) return
+    if (commit) {
+      const order = [...cardOrderRef.current]
+      const currentIndex = order.indexOf(drag.cardId)
+      if (currentIndex >= 0 && currentIndex !== drag.targetIndex) {
+        order.splice(currentIndex, 1)
+        order.splice(drag.targetIndex, 0, drag.cardId)
+        cardOrderRef.current = order
+        onCardOrderChange?.(order)
+      }
+    }
+    dragStateRef.current = null
+    setDraggedCardId(null)
+    setDragTargetIndex(null)
+    setDragOffset(0)
+    setSelectedIds([])
+    window.getSelection()?.removeAllRanges()
+  }
+
+  function visualCardIndex(cardId: string, index: number) {
+    if (dragTargetIndex === null || !draggedCardId) return index
+    const startIndex = orderedHand.findIndex((card) => card.id === draggedCardId)
+    if (cardId === draggedCardId) return startIndex
+    if (startIndex < dragTargetIndex && index > startIndex && index <= dragTargetIndex) return index - 1
+    if (startIndex > dragTargetIndex && index >= dragTargetIndex && index < startIndex) return index + 1
+    return index
   }
 
   function toggleCard(card: Card) {
@@ -180,7 +241,7 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
           <button type="button" className={`deck-stack pile-button ${selected.length ? 'pile-ready' : ''}`} aria-label={`Closed deck, ${game.drawPile.length} cards`} onClick={() => choosePile('closed')}><span className="deck-card deck-under" /><span className="deck-card deck-middle" /><span className="playing-card card-back deck-top"><span className="back-pattern" /></span><span className="pile-label">CLOSED DECK <b>{game.drawPile.length}</b></span></button>
           <button type="button" className={`discard-slot pile-button ${selected.length ? 'pile-ready' : ''}`} aria-label={`Open discard pile, ${game.discardPile.length} cards`} onClick={() => choosePile('open')}><PlayingCard card={openCard} className="discard-card" /><span className="pile-label">OPEN PILE <b>{game.discardPile.length}</b></span></button>
         </div><div className="joker-indicator"><span className="joker-label">WILD RANK</span><span className="joker-card">{game.jokerRank === 'JOKER' ? '★' : game.jokerRank}<span>♦</span></span><span className="joker-copy">All {game.jokerRank === 'JOKER' ? 'printed jokers' : `${game.jokerRank}s`} are <b>zero</b></span></div></div>
-        <div className={`current-seat ${isYourTurn ? 'is-your-turn' : ''}`}><div className="your-tag"><span className="your-live" /> {player.name.toUpperCase()} · {score} POINTS</div><div className="player-heading"><span className="avatar tone-0">{player.name.charAt(0).toUpperCase()}</span><span className="player-name">{player.name} <small>PLAYING</small></span><span className="score-badge">{player.total} total</span></div><div className="hand-tools"><button type="button" className={`hand-arrange-toggle ${arrangingHand ? 'is-active' : ''}`} aria-pressed={arrangingHand} onClick={() => { setArrangingHand((current) => !current); setSelectedIds([]) }}>{arrangingHand ? 'DONE ARRANGING' : 'ARRANGE HAND'}</button>{arrangingHand && <span>Drag cards or focus one and use ← / →</span>}</div><div className={`hand-fan ${arrangingHand ? 'is-arranging' : ''}`} aria-label={`${player.name}'s hand, ${hand.length} cards`} aria-roledescription="card hand">{orderedHand.map((card, index) => <PlayingCard key={card.id} card={card} index={index - (orderedHand.length - 1) / 2 + 3} selected={selectedIds.includes(card.id)} draggable={arrangingHand} onClick={() => toggleCard(card)} onDragStart={(event) => { setDraggedCardId(card.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', card.id) }} onDragOver={(event) => { if (arrangingHand) event.preventDefault() }} onDrop={(event) => { event.preventDefault(); const sourceId = draggedCardId ?? event.dataTransfer.getData('text/plain'); if (sourceId) moveCard(sourceId, card.id); setDraggedCardId(null) }} onKeyDown={(event) => { if (!arrangingHand || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return; event.preventDefault(); const currentIndex = orderedHand.findIndex((item) => item.id === card.id); const target = orderedHand[currentIndex + (event.key === 'ArrowLeft' ? -1 : 1)]; if (target) moveCard(card.id, target.id) }} />)}</div></div>
+        <div className={`current-seat ${isYourTurn ? 'is-your-turn' : ''}`}><div className="your-tag"><span className="your-live" /> {player.name.toUpperCase()} · {score} POINTS</div><div className="player-heading"><span className="avatar tone-0">{player.name.charAt(0).toUpperCase()}</span><span className="player-name">{player.name} <small>PLAYING</small></span><span className="score-badge">{player.total} total</span></div><div className="hand-tools"><button type="button" className={`hand-arrange-toggle ${arrangingHand ? 'is-active' : ''}`} aria-pressed={arrangingHand} onClick={() => { dragStateRef.current = null; setArrangingHand((current) => !current); setDraggedCardId(null); setDragTargetIndex(null); setDragOffset(0); setSelectedIds([]) }}>{arrangingHand ? 'DONE ARRANGING' : 'ARRANGE HAND'}</button>{arrangingHand && <span>Drag to reorder, or focus a card and use ← / →</span>}</div><div className={`hand-fan ${arrangingHand ? 'is-arranging' : ''}`} aria-label={`${player.name}'s hand, ${hand.length} cards`} aria-roledescription="card hand">{orderedHand.map((card, index) => { const arrangedIndex = visualCardIndex(card.id, index); return <PlayingCard key={card.id} card={card} index={arrangingHand ? arrangedIndex : index - (orderedHand.length - 1) / 2 + 3} dragOffset={draggedCardId === card.id ? dragOffset : 0} selected={selectedIds.includes(card.id)} draggable={arrangingHand} className={draggedCardId === card.id ? 'is-dragging' : ''} onClick={() => toggleCard(card)} onPointerDown={(event) => startCardDrag(event, card.id)} onPointerMove={dragCard} onPointerUp={() => finishCardDrag(true)} onPointerCancel={() => finishCardDrag(false)} onKeyDown={(event) => { if (!arrangingHand || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return; event.preventDefault(); const currentIndex = orderedHand.findIndex((item) => item.id === card.id); const target = orderedHand[currentIndex + (event.key === 'ArrowLeft' ? -1 : 1)]; if (target) moveCard(card.id, target.id); setSelectedIds([]) }} /> })}</div></div>
       </div>
       <div className="action-row"><div className="turn-timer"><span className="timer-icon">◷</span><span>YOUR HAND <b>{score} PTS</b>{selected.length > 0 && <em> · {selected.length} SELECTED{selectedRank ? ` · ${selectedRank}` : ''}</em>}</span></div><div className="action-buttons"><button className="least-button" type="button" onClick={() => setShowConfirm(true)} disabled={!isYourTurn || score > 5 || game.awaitingDraw}><Crown size={16} /> LEAST COUNT <span className="score-chip">≤ 5</span></button></div></div>
     </section><aside className="score-panel"><div className="panel-heading"><div><span className="eyebrow">LIVE TABLE</span><h1>Scoreboard</h1></div><span className="players-total">{visibleOpponents.length + 1} SEATS</span></div><div className="players-head"><span>PLAYER</span><span>CARDS</span><span>TOTAL</span></div><div className="score-list">{game.players.map((item) => <div className={`score-row ${item.id === player.id ? 'is-you' : ''} ${item.eliminated ? 'eliminated-row' : ''} ${item.left ? 'left-score-row' : ''}`} key={item.id}><span className={`avatar tone-${Number(item.id.split('-')[1] ?? 0) % 4}`}>{item.name.charAt(0).toUpperCase()}</span><span className="score-name">{item.name}{item.left ? <small className="left-badge">LEFT</small> : item.id === game.currentPlayerId && <small>UP NOW</small>}</span><span className="round-score">{item.left ? 'LEFT' : game.hands[item.id]?.length ?? 'OUT'}</span><strong>{item.total}</strong></div>)}</div><div className="activity"><div className="activity-title">TURN ORDER <span>ROUND {game.round}</span></div>{game.players.filter((item) => !item.eliminated || item.left).map((item, index) => <p key={item.id}><i className={`activity-dot ${item.id === game.currentPlayerId ? 'green' : index === 0 && !item.left ? 'gold' : 'gray'}`} /> <b>{item.name}</b>{item.left ? <span className="left-turn-label">LEFT</span> : item.id === player.id ? ' is playing now' : ` · ${game.hands[item.id]?.length ?? 0} cards`}</p>)}</div><div className="table-footer"><span>{game.drawPile.length} CARDS LEFT IN DECK</span><span>·</span><button type="button" onClick={roomCode && isHost && onEndGame ? () => setShowEndConfirm(true) : onExit}>{roomCode && !isHost ? 'LEAVE GAME' : 'END GAME'} <span>↗</span></button></div></aside></div>
