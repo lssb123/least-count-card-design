@@ -102,3 +102,9 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .score-key strong{color:#f0d58c;font-size:9px}
 .score-table-note{margin:9px 0 0;color:#a6a899;font-size:9px;text-align:center;letter-spacing:.04em}
 @media(max-width:760px){.score-key{gap:8px 13px;padding:11px 7px;font-size:8px}.score-table-note{font-size:8px}}
+
+.draw-flight{position:absolute;z-index:20;width:64px;height:88px;pointer-events:none;animation:draw-card-flight 1.55s cubic-bezier(.2,.65,.3,1) both}
+.draw-flight>.playing-card{display:block;width:64px;height:88px}
+.draw-notice{position:absolute;z-index:21;left:50%;top:24%;width:max-content;max-width:85%;padding:8px 12px;transform:translateX(-50%);border:1px solid #d3b87366;border-radius:999px;background:#10251feb;color:#f5e7bf;font-size:11px;text-align:center;box-shadow:0 6px 18px #0005;pointer-events:none}
+@keyframes draw-card-flight{0%{opacity:0;transform:translate(0,0) scale(.88)}12%{opacity:1;transform:translate(0,0) scale(1)}65%{opacity:1;transform:translate(calc(var(--draw-x) * .72),calc(var(--draw-y) * .72)) scale(.85)}90%{opacity:1;transform:translate(var(--draw-x),var(--draw-y)) scale(.55)}100%{opacity:0;transform:translate(var(--draw-x),var(--draw-y)) scale(.4)}}
+@media(prefers-reduced-motion:reduce){.draw-flight{animation:none!important;transform:translate(var(--draw-x),var(--draw-y)) scale(.55)}}

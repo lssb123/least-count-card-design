@@ -57,7 +57,7 @@ function PlayerSetup({ onStart, onMultiplayer }: { onStart: (names: string[]) =>
 
 function PlayerToken({ player, active, count }: { player: Player; active: boolean; count: number }) {
   const tone = player.id.split('-')[1] ?? '0'
-  return <div className={`opponent-chip ${active ? 'active-opponent' : ''} ${player.left ? 'left-opponent' : ''}`}><span className={`avatar tone-${Number(tone) % 4}`}>{player.name.charAt(0).toUpperCase()}</span><span className="opponent-info"><b>{player.name}</b><small>{player.left ? 'LEFT' : player.eliminated ? 'OUT' : `${count} CARDS · ${player.total} PTS`}</small></span>{!player.eliminated && <span className="opponent-card-backs" aria-label={`${count} hidden cards`}>{Array.from({ length: Math.min(count, 3) }, (_, index) => <span key={index} className="playing-card card-back"><span className="back-pattern" /></span>)}</span>}{player.left && <span className="left-badge">LEFT</span>}{active && <span className="active-marker">UP</span>}</div>
+  return <div data-player-id={player.id} className={`opponent-chip ${active ? 'active-opponent' : ''} ${player.left ? 'left-opponent' : ''}`}><span className={`avatar tone-${Number(tone) % 4}`}>{player.name.charAt(0).toUpperCase()}</span><span className="opponent-info"><b>{player.name}</b><small>{player.left ? 'LEFT' : player.eliminated ? 'OUT' : `${count} CARDS · ${player.total} PTS`}</small></span>{!player.eliminated && <span className="opponent-card-backs" aria-label={`${count} hidden cards`}>{Array.from({ length: Math.min(count, 3) }, (_, index) => <span key={index} className="playing-card card-back"><span className="back-pattern" /></span>)}</span>}{player.left && <span className="left-badge">LEFT</span>}{active && <span className="active-marker">UP</span>}</div>
 }
 
 function TurnHandoff({ player, onReady, first }: { player: Player; onReady: () => void; first: boolean }) {
@@ -81,6 +81,9 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
   const [showConfirm, setShowConfirm] = useState(false)
   const [showEndConfirm, setShowEndConfirm] = useState(false)
   const [showTurnAlert, setShowTurnAlert] = useState(false)
+  const tableRef = useRef<HTMLDivElement>(null)
+  const lastDrawId = useRef(game.lastDraw?.id)
+  const [drawAnimation, setDrawAnimation] = useState<{ id: string; source: 'open' | 'closed'; card?: Card; playerName: string; left: number; top: number; x: number; y: number } | null>(null)
   const turnPlayer = game.players.find((item) => item.id === game.currentPlayerId)!
   const player = game.players.find((item) => item.id === (viewerId ?? game.currentPlayerId)) ?? turnPlayer
   const isYourTurn = player.id === game.currentPlayerId
@@ -117,6 +120,28 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
 
     return () => window.clearTimeout(timeoutId)
   }, [game.currentPlayerId, isYourTurn, player.id])
+
+  useEffect(() => {
+    const draw = game.lastDraw
+    if (!roomCode || !draw || draw.id === lastDrawId.current) return
+    lastDrawId.current = draw.id
+    if (draw.playerId === viewerId) { setDrawAnimation(null); return }
+
+    const table = tableRef.current
+    const pile = table?.querySelector<HTMLElement>(draw.source === 'open' ? '.discard-card' : '.deck-top')
+    const seat = Array.from(table?.querySelectorAll<HTMLElement>('[data-player-id]') ?? []).find((item) => item.dataset.playerId === draw.playerId)
+    const opponent = game.players.find((item) => item.id === draw.playerId)
+    if (!table || !pile || !seat || !opponent) return
+
+    const tableRect = table.getBoundingClientRect()
+    const pileRect = pile.getBoundingClientRect()
+    const seatRect = seat.getBoundingClientRect()
+    const left = pileRect.left - tableRect.left + pileRect.width / 2 - 32
+    const top = pileRect.top - tableRect.top + pileRect.height / 2 - 44
+    setDrawAnimation({ ...draw, playerName: opponent.name, left, top, x: seatRect.left + seatRect.width / 2 - (pileRect.left + pileRect.width / 2), y: seatRect.top + seatRect.height / 2 - (pileRect.top + pileRect.height / 2) })
+    const timeoutId = window.setTimeout(() => setDrawAnimation(null), 2200)
+    return () => window.clearTimeout(timeoutId)
+  }, [game.lastDraw?.id, roomCode, viewerId])
 
   const handGroups = useMemo(() => {
     const map = new Map<string, number>()
@@ -212,9 +237,15 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
     let updated = discardCards(game, player.id, selectedIds)
     if (updated === game) { setNotice('That play is not available. Select a valid set of matching cards.'); return }
     const matched = !updated.awaitingDraw
-    if (updated.awaitingDraw) updated = source === 'open' ? drawFromOpen(updated, player.id) : drawFromClosed(updated, player.id)
+    if (updated.awaitingDraw) {
+      const handSizeBeforeDraw = updated.hands[player.id].length
+      updated = source === 'open' ? drawFromOpen(updated, player.id) : drawFromClosed(updated, player.id)
+      if (roomCode && updated.hands[player.id].length > handSizeBeforeDraw) {
+        updated = { ...updated, lastDraw: { id: crypto.randomUUID(), playerId: player.id, source, ...(source === 'open' && openCard ? { card: openCard } : {}) } }
+      }
+    }
     setSelectedIds([])
-    setNotice(matched ? `${selected.length} matching ${selected[0].rank}${selected.length === 1 ? '' : 's'} played. No draw needed.` : source === 'open' ? `You took the previous open card (${game.previousOpenCard?.rank}${game.previousOpenCard?.suit}) into your hand.` : 'You discarded and drew the top card from the closed deck.')
+    setNotice(matched ? `${selected.length} matching ${selected[0].rank}${selected.length === 1 ? '' : 's'} played. No draw needed.` : source === 'open' ? `You took the previous open card (${openCard?.rank}${openCard?.suit}) into your hand.` : 'You discarded and drew the top card from the closed deck.')
     onGameChange(updated, !updated.awaitingDraw)
   }
 
@@ -235,7 +266,8 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
     <header className="topbar"><a className="brand" href="#home" aria-label="Least Count home"><span className="brand-mark">L<span>♠</span></span><span>LEAST COUNT<small>{roomCode ? 'ONLINE TABLE' : 'LOCAL PASS-AND-PLAY'}</small></span></a><div className="room-meta"><span className="live-dot" /> {game.players.length} PLAYERS <b>·</b> <span>ROUND {String(game.round).padStart(2, '0')}</span><span className="room-code">{roomCode ? `ROOM ${roomCode}` : `TABLE ${String(game.startingPlayerIndex + 1).padStart(2, '0')}`}</span></div><button className="exit-game" type="button" onClick={onExit}><ArrowLeft size={14} /> LOBBY</button></header>
     {showTurnAlert && <div className="turn-alert-toast" role="status" aria-live="assertive" aria-atomic="true"><span className="turn-alert-icon"><BellRing size={19} aria-hidden="true" /></span><span className="turn-alert-copy"><strong>YOUR TURN</strong><span>{player.name}, you&apos;re up.</span></span></div>}
     <div className="game-layout"><section className="table-column" aria-label="Game table"><div className="round-strip"><span className="round-pill">ROUND {String(game.round).padStart(2, '0')}</span><span className="round-note">First to 101 is out <span>·</span> Last player standing wins</span><span className={`active-turn-label ${isYourTurn ? 'is-your-turn' : ''}`}><span className="pulse-dot" /> {isYourTurn ? 'YOUR TURN' : `${turnPlayer.name.toUpperCase()}’S TURN`}</span></div>
-      <div className="felt-table"><div className="table-inner-line" />
+      <div className="felt-table" ref={tableRef}><div className="table-inner-line" />
+        {drawAnimation && <><div key={drawAnimation.id} className="draw-flight" aria-hidden="true" style={{ left: drawAnimation.left, top: drawAnimation.top, '--draw-x': `${drawAnimation.x}px`, '--draw-y': `${drawAnimation.y}px` } as React.CSSProperties}>{drawAnimation.source === 'open' && drawAnimation.card ? <PlayingCard card={drawAnimation.card} /> : <span className="playing-card card-back"><span className="back-pattern" /></span>}</div><div className="draw-notice" role="status" aria-live="polite">{drawAnimation.playerName} took {drawAnimation.source === 'open' && drawAnimation.card ? `${drawAnimation.card.rank === 'JOKER' ? 'Joker' : drawAnimation.card.rank} ${drawAnimation.card.suit} from the open pile` : 'a card from the closed deck'}</div></>}
         <div className={`opponent-roster opponent-count-${visibleOpponents.length}`}>{visibleOpponents.map((other, index) => <PlayerToken key={other.id} player={other} active={other.id === game.currentPlayerId} count={game.hands[other.id]?.length ?? 0} />)}</div>
         <div className="table-center"><div className="table-caption" role={error ? 'alert' : 'status'}><span className="pulse-dot" /> {error || (isYourTurn ? notice : `${turnPlayer.name} is playing. Your hand is shown only to you.`)}</div><div className="play-area">
           <button type="button" className={`deck-stack pile-button ${selected.length ? 'pile-ready' : ''}`} aria-label={`Closed deck, ${game.drawPile.length} cards`} onClick={() => choosePile('closed')}><span className="deck-card deck-under" /><span className="deck-card deck-middle" /><span className="playing-card card-back deck-top"><span className="back-pattern" /></span><span className="pile-label">CLOSED DECK <b>{game.drawPile.length}</b></span></button>
