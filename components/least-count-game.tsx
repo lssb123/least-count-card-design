@@ -177,12 +177,12 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
     const handElement = event.currentTarget.closest<HTMLElement>('.hand-fan')
     if (!handElement) return
     const step = Number.parseFloat(getComputedStyle(handElement).getPropertyValue('--hand-card-step')) || 80
-    const cardWidth = event.currentTarget.getBoundingClientRect().width
-    const handX = event.clientX - handElement.getBoundingClientRect().left + handElement.scrollLeft
-    const targetIndex = Math.max(0, Math.min(cardOrderRef.current.length - 1, Math.round((handX - cardWidth / 2) / step)))
+    const lastIndex = cardOrderRef.current.length - 1
+    const offset = Math.max(-drag.startIndex * step, Math.min((lastIndex - drag.startIndex) * step, event.clientX - drag.startX))
+    const targetIndex = Math.max(0, Math.min(lastIndex, drag.startIndex + Math.round(offset / step)))
     drag.targetIndex = targetIndex
     setDragTargetIndex(targetIndex)
-    setDragOffset(event.clientX - drag.startX)
+    setDragOffset(offset)
   }
 
   function finishCardDrag(commit: boolean) {
