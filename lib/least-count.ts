@@ -16,6 +16,7 @@ export type Game = {
   currentPlayerId: string
   awaitingDraw: boolean
   previousOpenCard: Card | null
+  lastDraw?: { id: string; playerId: string; source: 'open' | 'closed'; card?: Card }
   roundResult: { declarer: string; successful: boolean; scores: Array<{ playerId: string; handScore: number; roundPoints: number }> } | null
 }
 
