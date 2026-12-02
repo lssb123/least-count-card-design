@@ -88,7 +88,7 @@ export function startRound(players: Player[], round: number, startingPlayerIndex
     hands,
     drawPile: deck,
     discardPile: [openCard],
-    jokerRank: jokerCard.rank,
+    jokerRank: jokerCard.rank === 'JOKER' ? 'A' : jokerCard.rank,
     round,
     startingPlayerIndex,
     currentPlayerId: start.id,
