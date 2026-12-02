@@ -26,8 +26,8 @@ const redSuit = (suit: Card['suit']) => suit === '♥' || suit === '♦'
 function PlayingCard({ card, back = false, selected = false, onClick, className = '', index = 0, dragOffset = 0, draggable = false, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown }: { card?: Card; back?: boolean; selected?: boolean; onClick?: () => void; className?: string; index?: number; dragOffset?: number; draggable?: boolean; onPointerDown?: React.PointerEventHandler<HTMLButtonElement>; onPointerMove?: React.PointerEventHandler<HTMLButtonElement>; onPointerUp?: React.PointerEventHandler<HTMLButtonElement>; onPointerCancel?: React.PointerEventHandler<HTMLButtonElement>; onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement> }) {
   if (back) return <button type="button" aria-label="Hidden card" className={`playing-card card-back ${className}`} onClick={onClick}><span className="back-pattern" /></button>
   if (!card) return null
-  const content = <><span className="corner corner-top">{card.rank === 'JOKER' ? '★' : card.rank}<small>{card.suit}</small></span><span className="card-center">{card.suit}</span><span className="corner corner-bottom">{card.rank === 'JOKER' ? '★' : card.rank}<small>{card.suit}</small></span></>
-  return onClick ? <button type="button" data-card-id={card.id} aria-label={`${card.rank} of ${card.suit}${draggable ? ', drag to reorder or use left and right arrow keys' : ''}`} aria-pressed={selected} className={`playing-card face-card ${redSuit(card.suit) ? 'red' : 'black'} ${selected ? 'selected' : ''} ${className}`} style={{ '--card-index': index, '--card-x': `${index * 80}px`, '--drag-offset': `${dragOffset}px` } as React.CSSProperties} onClick={onClick} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown}>{content}</button> : <div className={`playing-card ${redSuit(card.suit) ? 'red' : 'black'} ${className}`}>{content}</div>
+  const content = <><span className="corner corner-top">{card.rank === 'JOKER' ? 'JK' : card.rank}<small>{card.rank === 'JOKER' ? '' : card.suit}</small></span><span className={`card-center ${card.rank === 'JOKER' ? 'joker-center' : ''}`}>{card.rank === 'JOKER' ? 'JOKER' : card.suit}</span><span className="corner corner-bottom">{card.rank === 'JOKER' ? 'JK' : card.rank}<small>{card.rank === 'JOKER' ? '' : card.suit}</small></span></>
+  return onClick ? <button type="button" data-card-id={card.id} aria-label={`${card.rank} of ${card.suit}${draggable ? ', drag to reorder or use left and right arrow keys' : ''}`} aria-pressed={selected} className={`playing-card face-card ${redSuit(card.suit) ? 'red' : 'black'} ${selected ? 'selected' : ''} ${className}`} style={{ '--card-index': index, '--card-layer': Math.round(index) + 1, '--card-x': `${index * 80}px`, '--drag-offset': `${dragOffset}px` } as React.CSSProperties} onClick={onClick} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown}>{content}</button> : <div className={`playing-card ${redSuit(card.suit) ? 'red' : 'black'} ${className}`}>{content}</div>
 }
 
 function PlayerSetup({ onStart, onMultiplayer }: { onStart: (names: string[]) => void; onMultiplayer?: () => void }) {
@@ -177,12 +177,12 @@ function GameTable({ game, onGameChange, onEndRound, onEndGame, onExit, roomCode
     const handElement = event.currentTarget.closest<HTMLElement>('.hand-fan')
     if (!handElement) return
     const step = Number.parseFloat(getComputedStyle(handElement).getPropertyValue('--hand-card-step')) || 80
-    const cardWidth = event.currentTarget.getBoundingClientRect().width
-    const handX = event.clientX - handElement.getBoundingClientRect().left + handElement.scrollLeft
-    const targetIndex = Math.max(0, Math.min(cardOrderRef.current.length - 1, Math.round((handX - cardWidth / 2) / step)))
+    const lastIndex = cardOrderRef.current.length - 1
+    const offset = Math.max(-drag.startIndex * step, Math.min((lastIndex - drag.startIndex) * step, event.clientX - drag.startX))
+    const targetIndex = Math.max(0, Math.min(lastIndex, drag.startIndex + Math.round(offset / step)))
     drag.targetIndex = targetIndex
     setDragTargetIndex(targetIndex)
-    setDragOffset(event.clientX - drag.startX)
+    setDragOffset(offset)
   }
 
   function finishCardDrag(commit: boolean) {
